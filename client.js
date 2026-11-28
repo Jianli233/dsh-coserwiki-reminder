@@ -3,7 +3,10 @@
  * - 左侧栏「漫展活动」入口（主面板）
  * - 右侧栏「漫展活动」Tab
  * - 会话顶部「漫展活动」视图
+ * - 两个模式：「活动」按城市 / 活动名 / 场馆 / 城市 / 嘉宾搜，点星标手动关注单场；
+ *   「博主」搜 coserwiki 达人目录，点开看粉丝数、简介、抖音主页和完整参演日程
  * - 关注嘉宾（egg258 / 腥味猫罐 / 兔娘 / 害羞7 / 听霜）参演活动：列表标注 + 提前 1 个月 / 1 周弹窗提醒
+ * - 关注的嘉宾和手动关注的活动都走同一套提醒，也能一起导出日历
  */
 window.__ModuleLoader__.load({
   id: 'dsh-coserwiki-reminder',
@@ -18,7 +21,16 @@ window.__ModuleLoader__.load({
     const REMINDER_POLL_MS = 60 * 1000
     const WATCH_FILTER = 'watch'
     const WATCH_LABEL = '关注嘉宾'
+    const FOLLOW_FILTER = 'followed'
+    const FOLLOW_LABEL = '已关注'
     const ACK_STORAGE = 'dsh-coserwiki-acked-v4'
+    const EVENT_SCOPES = [
+      { key: 'all', label: '全部' },
+      { key: 'title', label: '活动名' },
+      { key: 'venue', label: '场馆' },
+      { key: 'city', label: '城市' },
+      { key: 'guest', label: '嘉宾名' },
+    ]
 
     const CSS = `
 .cw-root{display:flex;flex-direction:column;height:100%;min-height:0;color:var(--dsw-alias-label-primary,#1f2329);font-size:13px;background:var(--dsw-alias-bg-layer-1,#fff)}
@@ -37,6 +49,8 @@ window.__ModuleLoader__.load({
 .cw-btn:disabled{opacity:.55;cursor:default}
 .cw-btn-primary{border-color:transparent;background:var(--dsw-alias-state-business-primary,#3964fe);color:#fff}
 .cw-btn-primary:hover{background:var(--dsw-alias-state-business-primary,#3964fe);opacity:.9}
+.cw-btn-rose{border-color:transparent;background:var(--cw-rose);color:#fff}
+.cw-btn-rose:hover{background:var(--cw-rose-ink);color:#fff}
 .cw-chips{display:flex;gap:6px;flex-wrap:wrap;padding:10px 18px 4px}
 .cw-side .cw-chips{padding:8px 12px 2px;gap:5px}
 .cw-tools{display:flex;align-items:center;gap:8px;padding:8px 18px 0}
@@ -58,7 +72,7 @@ window.__ModuleLoader__.load({
 .cw-section h3{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-tertiary,#8a9099);letter-spacing:.04em}
 .cw-section h3::after{content:'';flex:1;height:1px;background:var(--dsw-alias-border-l1,#eceef2)}
 .cw-list{display:flex;flex-direction:column;gap:7px}
-.cw-item-wrap{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l2,#e6e8ec);border-radius:10px;background:var(--dsw-alias-bg-layer-2,#fafbfc);transition:border-color .12s ease,background .12s ease;overflow:hidden}
+.cw-item-wrap{position:relative;display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l2,#e6e8ec);border-radius:10px;background:var(--dsw-alias-bg-layer-2,#fafbfc);transition:border-color .12s ease,background .12s ease;overflow:hidden}
 .cw-item-wrap:hover{border-color:var(--dsw-alias-state-business-primary,#3964fe);background:var(--dsw-alias-bg-layer-3,#fff)}
 .cw-item-wrap.cw-item-watch{border-color:rgba(224,35,95,.24);background:linear-gradient(90deg,rgba(224,35,95,.15),rgba(224,35,95,.04) 26%,rgba(224,35,95,0) 56%),var(--dsw-alias-bg-layer-3,#fff);box-shadow:inset 3px 0 0 0 var(--cw-rose)}
 .cw-item-wrap.cw-item-watch:hover{border-color:rgba(224,35,95,.52);background:linear-gradient(90deg,rgba(224,35,95,.20),rgba(224,35,95,.05) 26%,rgba(224,35,95,0) 56%),var(--dsw-alias-bg-layer-3,#fff)}
@@ -69,7 +83,7 @@ window.__ModuleLoader__.load({
 .cw-roster-bar:hover{color:var(--dsw-alias-state-business-primary,#3964fe)}
 .cw-roster-bar em{font-style:normal;margin-left:auto;opacity:.75}
 .cw-item-wrap.cw-item-watch .cw-roster-bar:hover{color:var(--cw-rose-ink)}
-.cw-roster{display:flex;flex-wrap:wrap;gap:5px;padding:8px 11px 10px;border-top:1px solid var(--dsw-alias-border-l1,#eceef2);background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.5))}
+.cw-roster{display:flex;flex-wrap:wrap;gap:5px;padding:8px 11px 10px;border-top:1px solid var(--dsw-alias-border-l1,#eceef2);background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.5));max-height:220px;overflow:auto}
 .cw-guest{display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,#e6e8ec);font-size:11px;line-height:17px;color:var(--dsw-alias-label-secondary,#5b6470);background:var(--dsw-alias-bg-layer-2,#fafbfc)}
 .cw-guest-on{border-color:rgba(224,35,95,.42);background:rgba(224,35,95,.12);color:var(--cw-rose-ink);font-weight:600}
 .cw-guest-more{border-style:dashed;color:var(--dsw-alias-label-tertiary,#8a9099)}
@@ -143,6 +157,95 @@ window.__ModuleLoader__.load({
 .cw-toast-actions .cw-toast-primary:hover{background:#a3154b;color:#fff}
 .cw-toast-close{position:absolute;top:6px;right:6px;width:24px;height:24px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-tertiary,#8a9099);font-size:15px;line-height:1;cursor:pointer}
 .cw-toast-close:hover{background:var(--dsw-alias-bg-layer-2,#f0f1f4);color:var(--dsw-alias-label-primary,#1f2329)}
+
+/* 活动 / 博主 两个模式 */
+.cw-modes{display:flex;gap:6px;padding:9px 18px 0}
+.cw-side .cw-modes{padding:7px 12px 0}
+.cw-mode{border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary,#5b6470);border-radius:8px;padding:4px 11px;font-size:12.5px;line-height:18px;cursor:pointer;font-weight:550}
+.cw-mode:hover{background:var(--dsw-alias-bg-layer-2,#f2f3f6);color:var(--dsw-alias-label-primary,#1f2329)}
+.cw-mode-on{background:var(--dsw-alias-bg-layer-2,#eef0f4);color:var(--dsw-alias-label-primary,#1f2329);font-weight:650}
+.cw-mode em{font-style:normal;margin-left:4px;font-size:11px;opacity:.6}
+
+/* 搜索范围 */
+.cw-scopes{display:flex;gap:5px;flex-wrap:wrap;padding:6px 18px 0}
+.cw-side .cw-scopes{padding:5px 12px 0}
+.cw-scope{border:1px solid var(--dsw-alias-border-l2,#e2e4ea);background:transparent;color:var(--dsw-alias-label-tertiary,#8a9099);border-radius:6px;padding:1px 7px;font-size:11px;line-height:17px;cursor:pointer}
+.cw-scope:hover{color:var(--dsw-alias-state-business-primary,#3964fe);border-color:currentColor}
+.cw-scope-on{color:var(--dsw-alias-state-business-primary,#3964fe);border-color:rgba(57,100,254,.45);background:rgba(57,100,254,.08)}
+.cw-body{display:flex;flex-direction:column;flex:1;min-height:0}
+
+/* 活动关注星标 */
+.cw-star{position:absolute;top:6px;right:6px;z-index:2;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--dsw-alias-label-tertiary,#9aa0a8);cursor:pointer;transition:color .12s ease,background .12s ease}
+.cw-star:hover{background:var(--dsw-alias-bg-layer-2,#eef0f4);color:var(--dsw-alias-state-business-primary,#3964fe)}
+.cw-star:disabled{opacity:.5;cursor:default}
+.cw-star-on{color:var(--dsw-alias-state-business-primary,#3964fe)}
+.cw-item-wrap .cw-item{padding-right:44px}
+.cw-item-wrap.cw-item-followed{border-color:rgba(57,100,254,.30);background:linear-gradient(90deg,rgba(57,100,254,.11),rgba(57,100,254,.02) 28%,rgba(57,100,254,0) 58%),var(--dsw-alias-bg-layer-3,#fff)}
+.cw-item-wrap.cw-item-followed:hover{border-color:rgba(57,100,254,.55)}
+.cw-tag-followed{color:var(--dsw-alias-state-business-primary,#3964fe);border-color:rgba(57,100,254,.38);background:transparent}
+button.cw-guest{cursor:pointer;font:inherit;font-size:11px}
+button.cw-guest:hover{border-color:var(--dsw-alias-state-business-primary,#3964fe);color:var(--dsw-alias-state-business-primary,#3964fe)}
+.cw-guest-role{margin-left:4px;font-size:10px;font-weight:500;opacity:.72}
+
+/* 博主搜索 */
+.cw-creator-tools{display:flex;align-items:center;gap:8px;padding:10px 18px 0}
+.cw-side .cw-creator-tools{padding:8px 12px 0}
+.cw-creator-scroll{padding:9px 18px 24px}
+.cw-side .cw-creator-scroll{padding:8px 12px 18px}
+.cw-creator-list{display:flex;flex-direction:column;gap:6px}
+.cw-creator{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2,#e6e8ec);border-radius:10px;background:var(--dsw-alias-bg-layer-2,#fafbfc);color:inherit;font:inherit;text-align:left;cursor:pointer}
+.cw-creator:hover{border-color:rgba(224,35,95,.5);background:var(--dsw-alias-bg-layer-3,#fff)}
+.cw-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:36px;height:36px;border-radius:50%;overflow:hidden;background:rgba(224,35,95,.12);color:var(--cw-rose-ink);font-weight:650;font-size:13px;line-height:1}
+.cw-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cw-creator-main{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.cw-creator-name{display:flex;align-items:center;gap:6px;font-weight:600;font-size:12.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cw-creator-flag{flex-shrink:0;padding:0 5px;border-radius:4px;font-size:10px;line-height:15px;font-weight:600;color:var(--cw-rose-ink);background:rgba(224,35,95,.12);border:1px solid rgba(224,35,95,.34)}
+.cw-creator-meta{color:var(--dsw-alias-label-tertiary,#8a9099);font-size:11px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cw-creator-arrow{flex-shrink:0;color:var(--dsw-alias-label-tertiary,#b0b4bb);font-size:16px;line-height:1}
+
+/* 博主详情 */
+.cw-detail{display:flex;flex-direction:column;gap:10px;padding:8px 18px 24px;overflow:auto;flex:1;min-height:0}
+.cw-side .cw-detail{padding:8px 12px 18px}
+.cw-back{align-self:flex-start;position:sticky;top:0;z-index:3;border:0;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-secondary,#5b6470);font:inherit;font-size:11.5px;cursor:pointer;padding:4px 0;margin:-4px 0 0}
+.cw-back:hover{color:var(--dsw-alias-state-business-primary,#3964fe)}
+.cw-back:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3964fe);outline-offset:2px;border-radius:4px}
+.cw-detail-head{display:flex;gap:11px;align-items:flex-start}
+.cw-detail-id{flex:1;min-width:0}
+.cw-detail-name{font-size:15px;font-weight:650;line-height:1.3;word-break:break-word}
+.cw-detail-fans{color:var(--dsw-alias-label-tertiary,#8a9099);font-size:11.5px;margin-top:2px}
+.cw-detail-links{display:flex;gap:8px;flex-wrap:wrap;margin-top:7px}
+.cw-detail-links a{color:var(--dsw-alias-label-secondary,#5b6470);font-size:11.5px;text-decoration:none;border-bottom:1px dotted currentColor}
+.cw-detail-links a:hover{color:var(--dsw-alias-state-business-primary,#3964fe)}
+.cw-bio{white-space:pre-wrap;font-size:11.5px;line-height:1.65;color:var(--dsw-alias-label-secondary,#4b535d);padding:9px 11px;border-radius:9px;background:var(--dsw-alias-bg-layer-2,#fafbfc);border:1px solid var(--dsw-alias-border-l1,#eceef2)}
+.cw-banner{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:9px;border:1px solid rgba(224,35,95,.28);background:rgba(224,35,95,.07);color:var(--dsw-alias-label-secondary,#4b535d);font-size:11.5px;line-height:1.55}
+.cw-note{position:sticky;bottom:-2px;z-index:2;padding:7px 10px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2,#e2e4ea);background:var(--dsw-alias-bg-layer-2,#f4f5f8);color:var(--dsw-alias-label-secondary,#5b6470);font-size:11.5px;line-height:1.5;box-shadow:0 4px 14px rgba(10,12,20,.08)}
+.cw-schedule{display:flex;flex-direction:column;gap:6px}
+.cw-schedule-row{position:relative;display:flex;gap:10px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2,#e6e8ec);border-radius:9px;background:var(--dsw-alias-bg-layer-2,#fafbfc);padding-right:38px}
+.cw-schedule-row:hover{border-color:var(--dsw-alias-state-business-primary,#3964fe)}
+.cw-schedule-date{flex-shrink:0;width:64px;font-size:11px;line-height:1.35;font-weight:650;color:var(--dsw-alias-state-business-primary,#3964fe);white-space:nowrap}
+.cw-schedule-date span{display:block;font-weight:500;color:var(--dsw-alias-label-tertiary,#8a9099);font-size:10.5px}
+.cw-schedule-main{flex:1;min-width:0}
+.cw-schedule-title{font-size:12.5px;font-weight:600;line-height:1.4;word-break:break-word;color:inherit;text-decoration:none}
+a.cw-schedule-title:hover{color:var(--dsw-alias-state-business-primary,#3964fe)}
+.cw-schedule-meta{color:var(--dsw-alias-label-tertiary,#8a9099);font-size:11px;line-height:1.5;margin-top:2px;word-break:break-word}
+.cw-schedule-star{position:absolute;top:6px;right:6px;width:25px;height:25px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--dsw-alias-label-tertiary,#9aa0a8);cursor:pointer}
+.cw-schedule-star:hover{background:var(--dsw-alias-bg-layer-3,#fff);color:var(--dsw-alias-state-business-primary,#3964fe)}
+.cw-schedule-star.cw-star-on{color:var(--dsw-alias-state-business-primary,#3964fe)}
+.cw-subhead{display:flex;align-items:center;gap:8px;margin-top:2px;font-size:11.5px;font-weight:600;color:var(--dsw-alias-label-tertiary,#8a9099)}
+.cw-subhead::after{content:'';flex:1;height:1px;background:var(--dsw-alias-border-l1,#eceef2)}
+.cw-detail-empty{color:var(--dsw-alias-label-tertiary,#8a9099);font-size:11.5px;line-height:1.6;padding:6px 0}
+
+/* 设置里的博主搜索 */
+.cw-settings-search{margin-top:2px}
+.cw-settings-results{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.cw-settings-result{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--dsw-alias-border-l2,#dfe2e8);background:var(--dsw-alias-bg-layer-2,#f7f8fa);color:inherit;border-radius:999px;padding:3px 9px;font:inherit;font-size:12px;line-height:18px;cursor:pointer}
+.cw-settings-result:hover{border-color:rgba(224,35,95,.45);color:var(--cw-rose-ink)}
+.cw-settings-result em{font-style:normal;color:var(--dsw-alias-label-tertiary,#8a9099);font-size:11px}
+.cw-settings-result-on{opacity:.6;cursor:default}
+.cw-settings-chip-followed{border-color:rgba(57,100,254,.42);color:var(--dsw-alias-state-business-primary,#3964fe);background:rgba(57,100,254,.08)}
+.cw-settings-head{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.cw-settings-head h3{margin:0}
+.cw-settings-link{border:0;background:transparent;color:var(--dsw-alias-state-business-primary,#3964fe);font:inherit;font-size:12px;cursor:pointer;padding:0;text-decoration:underline}
 `
 
     function installStyles() {
@@ -237,7 +340,327 @@ window.__ModuleLoader__.load({
       return h('span', { className: 'cw-tag ' + (className || '') }, children)
     }
 
-    function Item({ event, isNew }) {
+    function StarIcon({ filled }) {
+      return h('svg', {
+        width: 14,
+        height: 14,
+        viewBox: '0 0 24 24',
+        fill: filled ? 'currentColor' : 'none',
+        stroke: 'currentColor',
+        strokeWidth: filled ? 1.2 : 1.8,
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+      }, h('path', { d: 'M12 3.4l2.62 5.31 5.86.85-4.24 4.14 1 5.84L12 16.78l-5.24 2.76 1-5.84L3.52 9.56l5.86-.85z' }))
+    }
+
+    function Avatar({ name, src, size = 36 }) {
+      const [broken, setBroken] = React.useState(false)
+      React.useEffect(() => { setBroken(false) }, [src])
+      const initial = String(name || '?').trim().slice(0, 1).toUpperCase() || '?'
+      return h('span', {
+        className: 'cw-avatar',
+        style: { width: size + 'px', height: size + 'px', fontSize: Math.round(size * 0.38) + 'px' },
+      },
+        h('span', { 'aria-hidden': true }, initial),
+        src && !broken
+          ? h('img', { src, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onError: () => setBroken(true) })
+          : null,
+      )
+    }
+
+    function CreatorRow({ creator, onOpen }) {
+      return h('button', {
+        type: 'button',
+        className: 'cw-creator',
+        onClick: onOpen,
+        title: '查看 ' + creator.name + ' 的资料和日程',
+      },
+        h(Avatar, { name: creator.name, src: creator.avatar }),
+        h('span', { className: 'cw-creator-main' },
+          h('span', { className: 'cw-creator-name' },
+            creator.name,
+            creator.watched ? h('span', { className: 'cw-creator-flag' }, '关注') : null,
+          ),
+          h('span', { className: 'cw-creator-meta' },
+            [creator.followerText ? creator.followerText + ' 粉丝' : '粉丝数未知',
+              creator.localEvents ? creator.localEvents + ' 场本地活动' : '']
+              .filter(Boolean)
+              .join(' · ')),
+        ),
+        h('span', { className: 'cw-creator-arrow' }, '›'),
+      )
+    }
+
+    function CreatorDetail({ target, origin, active = true, onBack, onWatchChanged, onFollowChanged }) {
+      const [state, setState] = React.useState({ loading: true, data: null, error: '', errorStatus: 0, fallback: null })
+      const [showPast, setShowPast] = React.useState(false)
+      const [watchBusy, setWatchBusy] = React.useState(false)
+      const [followBusy, setFollowBusy] = React.useState('')
+      const [note, setNote] = React.useState('')
+      const [reload, setReload] = React.useState(0)
+      const backRef = React.useRef(null)
+
+      React.useEffect(() => {
+        let alive = true
+        setState({ loading: true, data: null, error: '', errorStatus: 0, fallback: null })
+        const url = target.id
+          ? '/coserwiki/creator?id=' + encodeURIComponent(target.id) +
+            (target.name ? '&name=' + encodeURIComponent(target.name) : '')
+          : '/coserwiki/creator?name=' + encodeURIComponent(target.name || '')
+        fetch(url, { cache: 'no-store' })
+          .then(async (res) => {
+            const json = await res.json().catch(() => ({}))
+            if (!res.ok) {
+              const error = new Error(json.error || 'HTTP ' + res.status)
+              error.fallback = json.fallback || null
+              error.status = res.status
+              throw error
+            }
+            return json
+          })
+          .then((json) => {
+            if (alive) setState({ loading: false, data: json, error: '', errorStatus: 0, fallback: null })
+          })
+          .catch((err) => {
+            if (!alive) return
+            setState({
+              loading: false,
+              data: null,
+              error: String((err && err.message) || err),
+              errorStatus: Number(err && err.status) || 0,
+              fallback: (err && err.fallback) || null,
+            })
+          })
+        return () => { alive = false }
+      }, [target.id, target.name, reload])
+
+      // 打开详情时把焦点放到返回按钮；Esc 返回（用 ref 拿最新的 onBack，避免反复抢焦点）
+      const backAction = React.useRef(onBack)
+      React.useEffect(() => { backAction.current = onBack }, [onBack])
+      React.useEffect(() => {
+        if (!active) return undefined
+        try { backRef.current?.focus() } catch { /* ignore */ }
+        const onKey = (keyEvent) => {
+          if (keyEvent.key === 'Escape') {
+            try { backAction.current() } catch { /* ignore */ }
+          }
+        }
+        document.addEventListener('keydown', onKey)
+        return () => document.removeEventListener('keydown', onKey)
+      }, [active])
+
+      const data = state.data
+      const fallback = state.fallback
+      const events = data && Array.isArray(data.events)
+        ? data.events
+        : fallback && Array.isArray(fallback.events)
+          ? fallback.events
+          : []
+      const name = (data && data.name) || (fallback && fallback.name) || target.name || '这位博主'
+      const watched = !!(data ? data.watched : fallback && fallback.watched)
+      const avatar = data && data.avatarUrl ? data.avatarUrl : ''
+      const upcoming = events.filter((event) => statusOf(event) !== 'past')
+      const past = events.filter((event) => statusOf(event) === 'past')
+      const missingEntry = state.errorStatus === 404
+      const loadFailed = !!state.error && !missingEntry && !data
+
+      const toggleWatch = async () => {
+        if (watchBusy) return
+        const next = !watched
+        setWatchBusy(true)
+        setNote('')
+        try {
+          const res = await fetch('/coserwiki/watch', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name, watch: next }),
+          })
+          const json = await res.json().catch(() => ({}))
+          if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status))
+          setState((prev) => {
+            if (prev.data) return { ...prev, data: { ...prev.data, watched: next } }
+            if (prev.fallback) return { ...prev, fallback: { ...prev.fallback, watched: next } }
+            return prev
+          })
+          setNote(next ? '已关注 TA，参演活动会标注并提醒' : '已取消关注')
+          if (onWatchChanged) onWatchChanged()
+        } catch (err) {
+          setNote('操作失败：' + String((err && err.message) || err))
+        } finally {
+          setWatchBusy(false)
+        }
+      }
+
+      const toggleFollow = async (event) => {
+        if (followBusy) return
+        const next = !event.followed
+        setFollowBusy(event.id)
+        setNote('')
+        const patch = (value) => setState((prev) => {
+          if (prev.data) {
+            return {
+              ...prev,
+              data: {
+                ...prev.data,
+                events: prev.data.events.map((item) => (item.id === event.id ? { ...item, followed: value } : item)),
+              },
+            }
+          }
+          if (prev.fallback) {
+            return {
+              ...prev,
+              fallback: {
+                ...prev.fallback,
+                events: (prev.fallback.events || []).map((item) => (item.id === event.id ? { ...item, followed: value } : item)),
+              },
+            }
+          }
+          return prev
+        })
+        patch(next)
+        try {
+          const res = await fetch('/coserwiki/follow', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ eventId: event.id, follow: next }),
+          })
+          if (!res.ok) throw new Error('HTTP ' + res.status)
+          setNote(next ? '已关注这场活动，会按提醒时间提醒你' : '已取消关注这场活动')
+          if (onFollowChanged) onFollowChanged()
+        } catch {
+          patch(!next)
+          setNote('操作失败，再试一次')
+        } finally {
+          setFollowBusy('')
+        }
+      }
+
+      const row = (event) => {
+        const daysLeft = typeof event.daysLeft === 'number' ? event.daysLeft : daysUntilLocal(event.start)
+        const countdown = statusOf(event) !== 'past' && Number.isFinite(daysLeft)
+          ? (daysLeft === 0 ? '今天' : daysLeft > 0 ? '还有 ' + daysLeft + ' 天' : '进行中')
+          : ''
+        const range = event.end && event.end !== event.start
+          ? formatDay(event.start) + '–' + formatDay(event.end)
+          : formatDay(event.start)
+        const followed = !!event.followed
+        return h('div', { className: 'cw-schedule-row', key: event.id },
+          h('div', { className: 'cw-schedule-date' },
+            range,
+            h('span', {}, cityName(event.city)),
+          ),
+          h('div', { className: 'cw-schedule-main' },
+            h('a', {
+              className: 'cw-schedule-title',
+              href: event.url,
+              target: '_blank',
+              rel: 'noreferrer',
+            }, event.title),
+            h('div', { className: 'cw-schedule-meta' },
+              [event.venue, event.days, countdown].filter(Boolean).join(' · ')),
+          ),
+          h('button', {
+            type: 'button',
+            className: 'cw-schedule-star' + (followed ? ' cw-star-on' : ''),
+            title: followed ? '取消关注这场活动' : '关注这场活动',
+            'aria-pressed': followed,
+            disabled: followBusy === event.id,
+            onClick: () => toggleFollow(event),
+          }, h(StarIcon, { filled: followed })),
+        )
+      }
+
+      return h('div', { className: 'cw-detail' },
+        h('button', {
+          ref: backRef,
+          type: 'button',
+          className: 'cw-back',
+          title: '返回（Esc）',
+          onClick: onBack,
+        }, origin === 'events' ? '‹ 返回活动列表' : '‹ 返回博主列表'),
+        h('div', { className: 'cw-detail-head' },
+          h(Avatar, { name, src: avatar, size: 52 }),
+          h('div', { className: 'cw-detail-id' },
+            h('div', { className: 'cw-detail-name' }, name,
+              watched ? h('span', { className: 'cw-tag cw-tag-watch', style: { marginLeft: '6px' } }, '关注中') : null),
+            h('div', { className: 'cw-detail-fans' },
+              [
+                data && data.followerText ? data.followerText + ' ' + (data.followerUnit || '粉丝') : '',
+                events.length ? events.length + ' 场日程' : '',
+              ].filter(Boolean).join(' · ') || (state.loading ? '正在读取…' : '暂无资料')),
+            h('div', { className: 'cw-detail-links' },
+              watched
+                ? h('button', {
+                    type: 'button',
+                    className: 'cw-btn',
+                    disabled: watchBusy,
+                    title: '取消关注后不再提醒 TA 的场次',
+                    onClick: toggleWatch,
+                  }, watchBusy ? '保存中…' : '取消关注')
+                : h('button', {
+                    type: 'button',
+                    className: 'cw-btn cw-btn-rose',
+                    disabled: watchBusy,
+                    onClick: toggleWatch,
+                  }, watchBusy ? '保存中…' : '关注 TA'),
+              data && data.url
+                ? h('a', { href: data.url, target: '_blank', rel: 'noreferrer' }, 'coserwiki 词条')
+                : null,
+              data && data.douyin
+                ? h('a', { href: data.douyin, target: '_blank', rel: 'noreferrer' }, '抖音主页')
+                : null,
+            ),
+          ),
+        ),
+        missingEntry
+          ? h('div', { className: 'cw-banner' },
+              'coserwiki 还没有这位博主的词条：下面是本地活动缓存里能对上的参演记录，关注 TA 后仍会按参演名单匹配提醒。')
+          : null,
+        loadFailed
+          ? h('div', { className: 'cw-banner' },
+              '读取词条失败：' + state.error + ' ',
+              h('button', {
+                type: 'button',
+                className: 'cw-btn',
+                onClick: () => setReload((value) => value + 1),
+              }, '重试'))
+          : null,
+        fallback && !missingEntry
+          ? h('div', { className: 'cw-banner' },
+              '没读到 coserwiki 词条，下面是本地活动缓存里的参演记录。 ',
+              h('button', {
+                type: 'button',
+                className: 'cw-btn',
+                onClick: () => setReload((value) => value + 1),
+              }, '重试'))
+          : null,
+        state.loading ? h('div', { className: 'cw-loading' }, '正在读取词条…') : null,
+        data && data.bio ? h('div', { className: 'cw-bio' }, data.bio) : null,
+        events.length > 0
+          ? h('div', {},
+              h('div', { className: 'cw-subhead' }, '日程 · ' + events.length + ' 场'),
+              h('div', { className: 'cw-schedule' }, ...upcoming.map(row)),
+              past.length > 0
+                ? h('div', { style: { marginTop: '8px' } },
+                    h('button', {
+                      type: 'button',
+                      className: 'cw-btn',
+                      onClick: () => setShowPast((value) => !value),
+                    }, (showPast ? '收起已结束' : '显示已结束') + ' · ' + past.length),
+                    showPast
+                      ? h('div', { className: 'cw-schedule', style: { marginTop: '6px' } }, ...past.map(row))
+                      : null,
+                  )
+                : null,
+            )
+          : (!state.loading && !state.error && !missingEntry
+              ? h('div', { className: 'cw-detail-empty' }, '还没有登记参演日程，等站方更新后再看看。')
+              : null),
+        note ? h('div', { className: 'cw-note' }, note) : null,
+      )
+    }
+
+    function Item({ event, isNew, onToggleFollow, onOpenCreator, followBusy }) {
       const [rosterOpen, setRosterOpen] = React.useState(false)
       const status = statusOf(event)
       const end = event.end && event.end !== event.start ? ' → ' + formatDay(event.end) : ''
@@ -248,10 +671,14 @@ window.__ModuleLoader__.load({
       const guests = Array.isArray(event.guests) ? event.guests : []
       const guestCount = typeof event.guestCount === 'number' ? event.guestCount : guests.length
       const watchedKeys = new Set(watchedNames.map(foldName))
+      const followed = !!event.followed
       const meta = [[cityName(event.city), event.venue].filter(Boolean).join(' · '), guestCount > 0 ? guestCount + ' 位嘉宾' : '']
         .filter(Boolean)
         .join(' · ')
-      return h('div', { className: 'cw-item-wrap' + (event.hasWatched ? ' cw-item-watch' : '') },
+      return h('div', {
+        className: 'cw-item-wrap' +
+          (event.hasWatched ? ' cw-item-watch' : followed ? ' cw-item-followed' : ''),
+      },
         h('a', {
           className: 'cw-item',
           href: event.url,
@@ -264,6 +691,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'cw-name' }, event.title,
               isNew ? h(Tag, { className: 'cw-tag-new' }, '新') : null,
               event.hasWatched ? h(Tag, { className: 'cw-tag-watch' }, '关注') : null,
+              followed ? h(Tag, { className: 'cw-tag-followed' }, FOLLOW_LABEL) : null,
               soon ? h(Tag, { className: 'cw-tag-soon' }, soon) : null,
               status === 'now' ? h(Tag, { className: 'cw-tag-now' }, '进行中') : null,
               event.special ? h(Tag, { className: 'cw-tag-special' }, '超级活动') : null,
@@ -275,6 +703,21 @@ window.__ModuleLoader__.load({
               : null,
           ),
         ),
+        onToggleFollow
+          ? h('button', {
+              type: 'button',
+              className: 'cw-star' + (followed ? ' cw-star-on' : ''),
+              title: followed ? '取消关注这场活动' : '关注这场活动',
+              'aria-pressed': followed,
+              'aria-label': followed ? '取消关注这场活动' : '关注这场活动',
+              disabled: followBusy,
+              onClick: (clickEvent) => {
+                clickEvent.preventDefault()
+                clickEvent.stopPropagation()
+                onToggleFollow(event)
+              },
+            }, h(StarIcon, { filled: followed }))
+          : null,
         guestCount > 0
           ? h('button', {
               type: 'button',
@@ -286,10 +729,18 @@ window.__ModuleLoader__.load({
           : null,
         rosterOpen && guests.length
           ? h('div', { className: 'cw-roster' },
-              ...guests.map((name) => h('span', {
-                key: name,
-                className: 'cw-guest' + (watchedKeys.has(foldName(name)) ? ' cw-guest-on' : ''),
-              }, name)),
+              ...guests.map((name) => {
+                const watched = watchedKeys.has(foldName(name))
+                const roles = watched && event.watchedRoles ? event.watchedRoles[name] : null
+                const roleText = Array.isArray(roles) && roles.length ? roles[0] : ''
+                return h('button', {
+                  key: name,
+                  type: 'button',
+                  className: 'cw-guest' + (watched ? ' cw-guest-on' : ''),
+                  title: (onOpenCreator ? '查看 ' + name + ' 的资料和日程' : name) + (roleText ? ' · ' + roleText : ''),
+                  onClick: onOpenCreator ? () => onOpenCreator(name) : undefined,
+                }, name, roleText ? h('span', { className: 'cw-guest-role' }, roleText) : null)
+              }),
               guests.length < guestCount
                 ? h('span', { className: 'cw-guest cw-guest-more' }, '等 ' + guestCount + ' 人')
                 : null,
@@ -298,23 +749,39 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function Section({ title, events, newIds }) {
+    function Section({ title, events, newIds, onToggleFollow, onOpenCreator, followBusy }) {
       if (!events.length) return null
       return h('div', { className: 'cw-section' },
         h('h3', {}, title + ' · ' + events.length),
         h('div', { className: 'cw-list' },
-          ...events.map((event) => h(Item, { key: event.id, event, isNew: newIds.includes(event.id) })),
+          ...events.map((event) => h(Item, {
+            key: event.id,
+            event,
+            isNew: newIds.includes(event.id),
+            onToggleFollow,
+            onOpenCreator,
+            followBusy: followBusy === event.id,
+          })),
         ),
       )
     }
 
     function Panel({ variant }) {
       const side = variant === 'side'
-      const [data, setData] = React.useState({ loading: true, events: [], newIds: [], updatedAt: '', error: '' })
+      const [data, setData] = React.useState({ loading: true, events: [], newIds: [], followedCount: 0, updatedAt: '', error: '' })
       const [busy, setBusy] = React.useState(false)
       const [city, setCity] = React.useState(readFilter)
       const [query, setQuery] = React.useState('')
+      const [scope, setScope] = React.useState('all')
       const [showPast, setShowPast] = React.useState(false)
+      const [tab, setTab] = React.useState('events')
+      const [creatorQuery, setCreatorQuery] = React.useState('')
+      const [creatorList, setCreatorList] = React.useState({ loading: false, list: [], total: 0, error: '' })
+      const [creatorOpen, setCreatorOpen] = React.useState(null)
+      const [creatorOrigin, setCreatorOrigin] = React.useState('creators')
+      const [creatorRetry, setCreatorRetry] = React.useState(0)
+      const [followBusy, setFollowBusy] = React.useState('')
+      const [notice, setNotice] = React.useState('')
 
       const chooseCity = (value) => {
         setCity(value)
@@ -334,6 +801,7 @@ window.__ModuleLoader__.load({
             loading: false,
             events: Array.isArray(json.events) ? json.events : [],
             newIds: Array.isArray(json.newIds) ? json.newIds : [],
+            followedCount: Number(json.followedCount) || 0,
             updatedAt: json.updatedAt || '',
             error: json.lastError || '',
           })
@@ -363,10 +831,91 @@ window.__ModuleLoader__.load({
 
       const events = data.events || []
       const watchedEvents = events.filter((event) => event.hasWatched)
+      const followedEvents = events.filter((event) => event.followed)
+      const followedCount = Math.max(Number(data.followedCount) || 0, followedEvents.length)
+
+      /** 手动关注/取消关注一场活动：先改界面，请求失败再回滚 */
+      const toggleFollow = async (event) => {
+        if (followBusy) return
+        const next = !event.followed
+        setFollowBusy(event.id)
+        const patch = (value) => setData((prev) => ({
+          ...prev,
+          events: prev.events.map((item) => (item.id === event.id ? { ...item, followed: value } : item)),
+          followedCount: Math.max(0, (Number(prev.followedCount) || 0) + ((value ? 1 : 0) - (event.followed ? 1 : 0))),
+        }))
+        patch(next)
+        try {
+          const res = await fetch('/coserwiki/follow', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ eventId: event.id, follow: next }),
+          })
+          if (!res.ok) throw new Error('HTTP ' + res.status)
+          const json = await res.json().catch(() => ({}))
+          if (typeof json.followedCount === 'number') {
+            setData((prev) => ({ ...prev, followedCount: json.followedCount }))
+          }
+        } catch {
+          patch(!next)
+          setNotice(next ? '关注失败，再试一次' : '取消关注失败，再试一次')
+        } finally {
+          setFollowBusy('')
+        }
+      }
+
+      const openCreator = (name) => {
+        setCreatorOrigin('events')
+        setCreatorOpen({ name })
+        setTab('creators')
+      }
+
+      const closeCreator = () => {
+        setCreatorOpen(null)
+        if (creatorOrigin === 'events') setTab('events')
+      }
+
+      // 操作反馈 4 秒后自动收起
+      React.useEffect(() => {
+        if (!notice) return undefined
+        const timer = setTimeout(() => setNotice(''), 4000)
+        return () => clearTimeout(timer)
+      }, [notice])
+
+      // 博主搜索：输入停下来再请求，空关键词给关注的 + 粉丝靠前的
+      React.useEffect(() => {
+        if (tab !== 'creators' || creatorOpen) return undefined
+        let alive = true
+        const run = async () => {
+          setCreatorList((prev) => ({ ...prev, loading: true, error: '' }))
+          try {
+            const res = await fetch('/coserwiki/creators?limit=24&q=' + encodeURIComponent(creatorQuery.trim()), { cache: 'no-store' })
+            const json = await res.json().catch(() => ({}))
+            if (!alive) return
+            if (!res.ok) throw new Error(json.error || 'HTTP ' + res.status)
+            setCreatorList({
+              loading: false,
+              list: Array.isArray(json.creators) ? json.creators : [],
+              total: Number(json.total) || 0,
+              error: json.error || '',
+            })
+          } catch (err) {
+            if (alive) {
+              setCreatorList((prev) => ({
+                ...prev,
+                loading: false,
+                error: '读取失败：' + String((err && err.message) || err),
+              }))
+            }
+          }
+        }
+        const timer = setTimeout(run, creatorQuery.trim() ? 260 : 0)
+        return () => { alive = false; clearTimeout(timer) }
+      }, [tab, creatorOpen, creatorQuery, creatorRetry])
 
       // 记住的筛选条件如果对不上了（那座城市没活动了），自动回到「全部」
       React.useEffect(() => {
-        if (!events.length || city === FILTER_ALL || city === WATCH_FILTER) return
+        if (!events.length || city === FILTER_ALL || city === WATCH_FILTER || city === FOLLOW_FILTER) return
         if (!events.some((event) => cityName(event.city) === city)) {
           setCity(FILTER_ALL)
           saveFilter(FILTER_ALL)
@@ -385,23 +934,28 @@ window.__ModuleLoader__.load({
       })
 
       const q = query.trim().toLowerCase()
-      const matches = (event) => {
-        if (!q) return true
-        const hay = [
-          event.title,
-          event.city,
-          event.province,
-          event.venue,
+      const haystack = (event) => {
+        const guests = [
           ...(Array.isArray(event.guests) ? event.guests : []),
           ...(Array.isArray(event.watchedNames) ? event.watchedNames : []),
-        ].join(' ').toLowerCase()
-        return hay.includes(q)
+        ].join(' ')
+        if (scope === 'title') return String(event.title || '')
+        if (scope === 'venue') return String(event.venue || '')
+        if (scope === 'city') return [event.city, event.province].filter(Boolean).join(' ')
+        if (scope === 'guest') return guests
+        return [event.title, event.city, event.province, event.venue, guests].join(' ')
+      }
+      const matches = (event) => {
+        if (!q) return true
+        return haystack(event).toLowerCase().includes(q)
       }
       const byCity = city === FILTER_ALL
         ? events
         : city === WATCH_FILTER
           ? watchedEvents
-          : events.filter((event) => cityName(event.city) === city)
+          : city === FOLLOW_FILTER
+            ? followedEvents
+            : events.filter((event) => cityName(event.city) === city)
       const visible = byCity.filter(matches)
       const now = visible.filter((event) => statusOf(event) === 'now')
       const upcoming = visible.filter((event) => statusOf(event) === 'future')
@@ -412,6 +966,7 @@ window.__ModuleLoader__.load({
           key: FILTER_ALL,
           type: 'button',
           className: 'cw-chip' + (city === FILTER_ALL ? ' cw-chip-on' : ''),
+          'aria-pressed': city === FILTER_ALL,
           onClick: () => chooseCity(FILTER_ALL),
         }, FILTER_ALL, h('em', {}, String(events.length))),
       ]
@@ -420,46 +975,70 @@ window.__ModuleLoader__.load({
           key: WATCH_FILTER,
           type: 'button',
           className: 'cw-chip cw-chip-watch' + (city === WATCH_FILTER ? ' cw-chip-on' : ''),
+          'aria-pressed': city === WATCH_FILTER,
           onClick: () => chooseCity(WATCH_FILTER),
           title: '只看关注嘉宾参演的活动',
         }, WATCH_LABEL, h('em', {}, String(watchedEvents.length))))
       }
+      chips.push(h('button', {
+        key: FOLLOW_FILTER,
+        type: 'button',
+        className: 'cw-chip' + (city === FOLLOW_FILTER ? ' cw-chip-on' : ''),
+        'aria-pressed': city === FOLLOW_FILTER,
+        onClick: () => chooseCity(FOLLOW_FILTER),
+        title: '只看手动标记关注的活动',
+      }, FOLLOW_LABEL, h('em', {}, String(followedEvents.length))))
       for (const [name, count] of cities) {
         chips.push(h('button', {
           key: name,
           type: 'button',
           className: 'cw-chip' + (city === name ? ' cw-chip-on' : ''),
+          'aria-pressed': city === name,
           onClick: () => chooseCity(name),
         }, name, h('em', {}, String(count))))
       }
 
       const emptyText = q
-        ? '没有搜到「' + query.trim() + '」，换个关键词试试'
+        ? '没有搜到「' + query.trim() + '」，换个关键词或搜索范围试试'
         : city === WATCH_FILTER
           ? '暂时没有关注嘉宾参演的活动'
-          : city === FILTER_ALL
-            ? '暂时没有活动数据'
-            : '这个城市暂时没有活动'
+          : city === FOLLOW_FILTER
+            ? '还没有手动关注的活动，点活动右上角的星标就能关注'
+            : city === FILTER_ALL
+              ? '暂时没有活动数据'
+              : '这个城市暂时没有活动'
+
+      const cityFiltered = city !== FILTER_ALL && city !== WATCH_FILTER && city !== FOLLOW_FILTER
+      const headerSub = tab === 'creators'
+        ? [
+            'coserwiki 达人',
+            creatorList.total ? ' · 共 ' + creatorList.total + ' 位' : '',
+            creatorList.loading ? ' · 读取中…' : '',
+          ]
+        : [
+            'coserwiki · ' + events.length + ' 场',
+            watchedEvents.length > 0 ? ' · ' + WATCH_LABEL + ' ' + watchedEvents.length + ' 场' : '',
+            followedCount > 0 ? ' · 已关注 ' + followedCount + ' 场' : '',
+            side ? '' : (data.updatedAt ? ' · 更新于 ' + timeLabel(data.updatedAt) : ''),
+            side ? null : h('a', { href: 'https://coserwiki.com/events', target: '_blank', rel: 'noreferrer' }, ' 打开网站'),
+          ]
 
       return h('div', { className: 'cw-root ' + (side ? 'cw-side' : 'cw-page') },
         h('div', { className: 'cw-head' },
           h('div', { className: 'cw-grow' },
             h('h2', { className: 'cw-title' }, '漫展活动'),
-            h('div', { className: 'cw-sub' },
-              'coserwiki · ' + events.length + ' 场',
-              watchedEvents.length > 0 ? ' · ' + WATCH_LABEL + ' ' + watchedEvents.length + ' 场' : '',
-              data.updatedAt ? ' · 更新于 ' + timeLabel(data.updatedAt) : '',
-              h('a', { href: 'https://coserwiki.com/events', target: '_blank', rel: 'noreferrer' }, ' 打开网站'),
-            ),
+            h('div', { className: 'cw-sub' }, ...headerSub),
           ),
           h('div', { className: 'cw-actions' },
-            h('a', {
-              className: 'cw-btn',
-              href: '/coserwiki/calendar.ics' + (watchedEvents.length > 0 ? '' : '?scope=all'),
-              download: 'coserwiki-events.ics',
-              title: watchedEvents.length > 0 ? '把关注嘉宾的场次导出成日历文件' : '把所有未来场次导出成日历文件',
-            }, '日历'),
-            data.newIds.length > 0 ? h('button', {
+            tab === 'events'
+              ? h('a', {
+                  className: 'cw-btn',
+                  href: '/coserwiki/calendar.ics' + (watchedEvents.length > 0 || followedCount > 0 ? '' : '?scope=all'),
+                  download: 'coserwiki-events.ics',
+                  title: watchedEvents.length > 0 || followedCount > 0 ? '把关注嘉宾 / 已关注活动的场次导出成日历文件' : '把所有未来场次导出成日历文件',
+                }, '日历')
+              : null,
+            tab === 'events' && data.newIds.length > 0 ? h('button', {
               type: 'button',
               className: 'cw-btn',
               onClick: markRead,
@@ -468,48 +1047,181 @@ window.__ModuleLoader__.load({
             h('button', {
               type: 'button',
               className: 'cw-btn cw-btn-primary',
-              disabled: busy,
-              onClick: () => load(true),
-            }, busy ? '刷新中…' : '刷新'),
+              disabled: tab === 'events' ? busy : creatorList.loading,
+              onClick: () => {
+                if (tab === 'events') load(true)
+                else setCreatorRetry((value) => value + 1)
+              },
+            }, tab === 'events'
+              ? (busy ? '刷新中…' : '刷新')
+              : (creatorList.loading ? '读取中…' : '刷新目录')),
           ),
         ),
-        h('div', { className: 'cw-tools' },
-          h('input', {
-            className: 'cw-search',
-            type: 'search',
-            value: query,
-            placeholder: '搜活动、场馆或嘉宾…',
-            onChange: (event) => setQuery(event.target.value),
-          }),
+        h('div', { className: 'cw-modes' },
+          h('button', {
+            type: 'button',
+            className: 'cw-mode' + (tab === 'events' ? ' cw-mode-on' : ''),
+            'aria-pressed': tab === 'events',
+            onClick: () => {
+              setTab('events')
+              setCreatorOpen(null)
+            },
+          }, '活动', h('em', {}, String(events.length))),
+          h('button', {
+            type: 'button',
+            className: 'cw-mode' + (tab === 'creators' ? ' cw-mode-on' : ''),
+            'aria-pressed': tab === 'creators',
+            onClick: () => setTab('creators'),
+          }, '博主', creatorList.total ? h('em', {}, String(creatorList.total)) : null),
         ),
-        h('div', { className: 'cw-chips' }, ...chips),
-        data.error ? h('div', { className: 'cw-error' }, data.error,
-          h('button', { type: 'button', onClick: () => load(true) }, '重试')) : null,
-        h('div', { className: 'cw-scroll' },
-          data.loading
-            ? h('div', { className: 'cw-loading' }, '正在读取 coserwiki 活动…')
-            : (now.length === 0 && upcoming.length === 0 && past.length === 0)
-              ? h('div', { className: 'cw-empty' }, emptyText, h('br'), '换个筛选看看，或点右上角刷新')
-              : h('div', {},
-                  h(Section, { title: '进行中', events: now, newIds: data.newIds }),
-                  h(Section, { title: '即将开始', events: upcoming, newIds: data.newIds }),
-                  past.length > 0
-                    ? h('div', { className: 'cw-section' },
-                        h('div', { className: 'cw-more' },
-                          h('button', {
-                            type: 'button',
-                            className: 'cw-btn',
-                            onClick: () => setShowPast((value) => !value),
-                          }, (showPast ? '收起已结束' : '显示已结束') + ' · ' + past.length),
-                        ),
-                        showPast
-                          ? h('div', { className: 'cw-list', style: { marginTop: '10px' } },
-                              ...past.map((event) => h(Item, { key: event.id, event, isNew: data.newIds.includes(event.id) })),
-                            )
-                          : null,
-                      )
+        h('div', {
+          className: 'cw-body',
+          style: tab === 'events' ? undefined : { display: 'none' },
+        },
+          h('div', { className: 'cw-tools' },
+            h('input', {
+              className: 'cw-search',
+              type: 'search',
+              value: query,
+              placeholder: '搜活动、场馆、城市或嘉宾…',
+              'aria-label': '搜索活动、场馆、城市或嘉宾',
+              onChange: (event) => setQuery(event.target.value),
+            }),
+          ),
+          h('div', { className: 'cw-scopes' },
+            ...EVENT_SCOPES.map((item) => h('button', {
+              key: item.key,
+              type: 'button',
+              className: 'cw-scope' + (scope === item.key ? ' cw-scope-on' : ''),
+              'aria-pressed': scope === item.key,
+              title: '只在这个范围里搜',
+              onClick: () => setScope(item.key),
+            }, item.label)),
+          ),
+          h('div', { className: 'cw-chips' }, ...chips),
+          notice ? h('div', { className: 'cw-error' }, notice) : null,
+          data.error ? h('div', { className: 'cw-error' }, data.error,
+            h('button', { type: 'button', onClick: () => load(true) }, '重试')) : null,
+          h('div', { className: 'cw-scroll' },
+            data.loading
+              ? h('div', { className: 'cw-loading' }, '正在读取 coserwiki 活动…')
+              : (now.length === 0 && upcoming.length === 0 && past.length === 0)
+                ? h('div', { className: 'cw-empty' }, emptyText, h('br'),
+                    q && cityFiltered
+                      ? h('button', {
+                          type: 'button',
+                          className: 'cw-btn',
+                          onClick: () => chooseCity(FILTER_ALL),
+                        }, '在全部城市里搜')
+                      : '换个筛选看看，或点右上角刷新')
+                : h('div', {},
+                    h(Section, {
+                      title: '进行中',
+                      events: now,
+                      newIds: data.newIds,
+                      onToggleFollow: toggleFollow,
+                      onOpenCreator: openCreator,
+                      followBusy,
+                    }),
+                    h(Section, {
+                      title: '即将开始',
+                      events: upcoming,
+                      newIds: data.newIds,
+                      onToggleFollow: toggleFollow,
+                      onOpenCreator: openCreator,
+                      followBusy,
+                    }),
+                    past.length > 0
+                      ? h('div', { className: 'cw-section' },
+                          h('div', { className: 'cw-more' },
+                            h('button', {
+                              type: 'button',
+                              className: 'cw-btn',
+                              onClick: () => setShowPast((value) => !value),
+                            }, (showPast ? '收起已结束' : '显示已结束') + ' · ' + past.length),
+                          ),
+                          showPast
+                            ? h('div', { className: 'cw-list', style: { marginTop: '10px' } },
+                                ...past.map((event) => h(Item, {
+                                  key: event.id,
+                                  event,
+                                  isNew: data.newIds.includes(event.id),
+                                  onToggleFollow: toggleFollow,
+                                  onOpenCreator: openCreator,
+                                  followBusy: followBusy === event.id,
+                                })),
+                              )
+                            : null,
+                        )
+                      : null,
+                  ),
+          ),
+        ),
+        h('div', {
+          className: 'cw-body',
+          style: tab === 'creators' ? undefined : { display: 'none' },
+        },
+          creatorOpen
+            ? h(CreatorDetail, {
+                key: creatorOpen.id || creatorOpen.name,
+                target: creatorOpen,
+                origin: creatorOrigin,
+                active: tab === 'creators',
+                onBack: closeCreator,
+                onWatchChanged: () => load(false),
+                onFollowChanged: () => load(false),
+              })
+            : h('div', { className: 'cw-body' },
+                h('div', { className: 'cw-creator-tools' },
+                  h('input', {
+                    className: 'cw-search',
+                    type: 'search',
+                    value: creatorQuery,
+                    placeholder: '搜博主名字，比如 害羞7、兔娘…',
+                    'aria-label': '搜索博主',
+                    onChange: (event) => setCreatorQuery(event.target.value),
+                  }),
+                ),
+                h('div', { className: 'cw-scroll cw-creator-scroll' },
+                  h('div', { className: 'cw-sub' },
+                    creatorQuery.trim()
+                      ? '找到 ' + creatorList.list.length + ' 位' +
+                        (creatorList.total > creatorList.list.length
+                          ? ' · 共 ' + creatorList.total + ' 位，先显示前 ' + creatorList.list.length + ' 位'
+                          : '')
+                      : '达人目录' + (creatorList.total ? ' · 共 ' + creatorList.total + ' 位' : ''),
+                    creatorList.loading ? ' · 读取中…' : '',
+                  ),
+                  creatorList.error && creatorList.list.length === 0
+                    ? h('div', { className: 'cw-empty' }, creatorList.error, h('br'),
+                        h('button', {
+                          type: 'button',
+                          className: 'cw-btn',
+                          onClick: () => setCreatorRetry((value) => value + 1),
+                        }, '重试'))
+                    : creatorList.loading && creatorList.list.length === 0
+                      ? h('div', { className: 'cw-loading' }, '正在读取达人目录…')
+                      : creatorList.list.length > 0
+                        ? h('div', { className: 'cw-creator-list' },
+                            ...creatorList.list.map((creator) => h(CreatorRow, {
+                              key: creator.id,
+                              creator,
+                              onOpen: () => {
+                                setCreatorOrigin('creators')
+                                setCreatorOpen({ id: creator.id, name: creator.name })
+                              },
+                            })),
+                          )
+                        : h('div', { className: 'cw-empty' },
+                            creatorQuery.trim()
+                              ? '没有搜到「' + creatorQuery.trim() + '」，换个名字试试'
+                              : '达人目录还是空的，点右上角刷新或稍后再试',
+                          ),
+                  creatorList.error && creatorList.list.length > 0
+                    ? h('div', { className: 'cw-detail-empty' }, creatorList.error)
                     : null,
                 ),
+              ),
         ),
         h('div', { className: 'cw-foot' },
           h('a', { className: 'cw-muted-link', href: 'https://coserwiki.com/events', target: '_blank', rel: 'noreferrer' }, '数据来源：coserwiki.com'),
@@ -527,7 +1239,11 @@ window.__ModuleLoader__.load({
       return days + ' 天'
     }
 
-    function SettingsSection() {
+    function isImeEvent(event) {
+      return !!(event && (event.isComposing || (event.nativeEvent && event.nativeEvent.isComposing) || event.keyCode === 229))
+    }
+
+    function SettingsSection({ onOpenPanel }) {
       const [names, setNames] = React.useState([])
       const [days, setDays] = React.useState([30, 7])
       const [defaults, setDefaults] = React.useState([])
@@ -536,6 +1252,10 @@ window.__ModuleLoader__.load({
       const [custom, setCustom] = React.useState('')
       const [status, setStatus] = React.useState({ text: '', kind: '' })
       const [busy, setBusy] = React.useState(false)
+      const [search, setSearch] = React.useState('')
+      const [results, setResults] = React.useState([])
+      const [searchBusy, setSearchBusy] = React.useState(false)
+      const [followed, setFollowed] = React.useState([])
 
       React.useEffect(() => {
         let alive = true
@@ -561,8 +1281,45 @@ window.__ModuleLoader__.load({
         return () => { alive = false }
       }, [])
 
-      const add = () => {
-        const name = input.trim()
+      // 已经手动关注的活动（取消关注后通知列表刷新）
+      const loadFollowed = React.useCallback(async () => {
+        try {
+          const res = await fetch('/coserwiki/followed', { cache: 'no-store' })
+          if (!res.ok) return
+          const json = await res.json()
+          setFollowed(Array.isArray(json.events) ? json.events : [])
+        } catch { /* ignore */ }
+      }, [])
+
+      React.useEffect(() => {
+        void loadFollowed()
+      }, [loadFollowed])
+
+      // 设置里也能直接搜博主：输入停下来再查
+      React.useEffect(() => {
+        const text = search.trim()
+        if (!text) {
+          setResults([])
+          return undefined
+        }
+        let alive = true
+        const timer = setTimeout(async () => {
+          setSearchBusy(true)
+          try {
+            const res = await fetch('/coserwiki/creators?limit=8&q=' + encodeURIComponent(text), { cache: 'no-store' })
+            const json = await res.json()
+            if (alive && res.ok) setResults(Array.isArray(json.creators) ? json.creators : [])
+          } catch { /* ignore */ }
+          finally {
+            if (alive) setSearchBusy(false)
+          }
+        }, 260)
+        return () => { alive = false; clearTimeout(timer) }
+      }, [search])
+
+      const add = (raw) => {
+        if (busy) return
+        const name = String(raw === undefined ? input : raw).trim()
         if (!name) {
           setStatus({ text: '先输入一个名字', kind: 'err' })
           return
@@ -575,13 +1332,50 @@ window.__ModuleLoader__.load({
           setStatus({ text: '最多 40 位嘉宾', kind: 'err' })
           return
         }
-        setNames((prev) => [...prev, name.slice(0, 40)])
+        const next = [...names, name.slice(0, 40)]
+        setNames(next)
         setInput('')
-        setStatus({ text: '', kind: '' })
+        setStatus({ text: '已添加，正在保存…', kind: '' })
+        void save(next, days)
       }
 
       const remove = (name) => {
-        setNames((prev) => prev.filter((item) => item !== name))
+        if (busy) return
+        if (names.length <= 1) {
+          setStatus({ text: '至少保留一位嘉宾', kind: 'err' })
+          return
+        }
+        const next = names.filter((item) => item !== name)
+        setNames(next)
+        setStatus({ text: '已移除，正在保存…', kind: '' })
+        void save(next, days)
+      }
+
+      const addCreator = (creator) => {
+        if (names.some((item) => foldName(item) === foldName(creator.name))) {
+          setStatus({ text: creator.name + ' 已经在关注名单里', kind: 'ok' })
+          setSearch('')
+          setResults([])
+          return
+        }
+        add(creator.name)
+        setSearch('')
+        setResults([])
+      }
+
+      const unfollow = async (event) => {
+        try {
+          const res = await fetch('/coserwiki/follow', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ eventId: event.id, follow: false }),
+          })
+          if (!res.ok) throw new Error('HTTP ' + res.status)
+          setFollowed((prev) => prev.filter((item) => item.id !== event.id))
+          setStatus({ text: '已取消关注「' + event.title + '」', kind: '' })
+        } catch (err) {
+          setStatus({ text: '取消关注失败：' + String((err && err.message) || err), kind: 'err' })
+        }
       }
 
       const toggleDay = (value) => {
@@ -620,12 +1414,14 @@ window.__ModuleLoader__.load({
         setStatus({ text: '', kind: '' })
       }
 
-      const save = async () => {
-        if (names.length === 0) {
+      const save = async (nextNames, nextDays) => {
+        const saveNames = Array.isArray(nextNames) ? nextNames : names
+        const saveDays = Array.isArray(nextDays) ? nextDays : days
+        if (saveNames.length === 0) {
           setStatus({ text: '至少保留一位嘉宾', kind: 'err' })
           return
         }
-        if (days.length === 0) {
+        if (saveDays.length === 0) {
           setStatus({ text: '至少留一个提醒时间', kind: 'err' })
           return
         }
@@ -635,11 +1431,11 @@ window.__ModuleLoader__.load({
           const res = await fetch('/coserwiki/settings', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ watchedGuests: names, reminderDays: days }),
+            body: JSON.stringify({ watchedGuests: saveNames, reminderDays: saveDays }),
           })
           const json = await res.json()
           if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status))
-          setNames(Array.isArray(json.watchedGuests) ? json.watchedGuests : names)
+          setNames(Array.isArray(json.watchedGuests) ? json.watchedGuests : saveNames)
           if (Array.isArray(json.reminderDays) && json.reminderDays.length) {
             setDays(json.reminderDays.slice().sort((a, b) => b - a))
           }
@@ -654,8 +1450,17 @@ window.__ModuleLoader__.load({
       const ordered = days.slice().sort((a, b) => b - a)
 
       return h('div', { className: 'cw-settings' },
-        h('h3', {}, '漫展提醒'),
-        h('p', { className: 'cw-settings-hint' }, '关注的 coser 参演活动时，会在下面这些时间点各提醒一次。'),
+        h('div', { className: 'cw-settings-head' },
+          h('h3', {}, '漫展提醒'),
+          onOpenPanel
+            ? h('button', {
+                type: 'button',
+                className: 'cw-settings-link',
+                onClick: onOpenPanel,
+              }, '打开活动面板 · 搜博主 / 看日程')
+            : null,
+        ),
+        h('p', { className: 'cw-settings-hint' }, '关注的 coser 参演、或你手动关注的活动开始时，会在下面这些时间点各提醒一次。'),
         h('div', { className: 'cw-settings-label' }, '关注嘉宾'),
         h('div', { className: 'cw-settings-chips' },
           names.length
@@ -667,16 +1472,46 @@ window.__ModuleLoader__.load({
           h('input', {
             value: input,
             placeholder: '输入 coser 名字，比如 兔娘',
+            'aria-label': '输入 coser 名字',
             onChange: (event) => setInput(event.target.value),
             onKeyDown: (event) => {
+              if (isImeEvent(event)) return
               if (event.key === 'Enter') {
                 event.preventDefault()
                 add()
               }
             },
           }),
-          h('button', { type: 'button', onClick: add }, '添加'),
+          h('button', { type: 'button', onClick: () => add() }, '添加'),
         ),
+        h('div', { className: 'cw-settings-label' }, '搜博主加关注'),
+        h('div', { className: 'cw-settings-add cw-settings-search' },
+          h('input', {
+            value: search,
+            placeholder: '搜博主名字，比如 害羞7',
+            'aria-label': '搜索博主并加入关注',
+            onChange: (event) => setSearch(event.target.value),
+          }),
+        ),
+        results.length > 0
+          ? h('div', { className: 'cw-settings-results' },
+              ...results.map((creator) => {
+                const known = names.some((item) => foldName(item) === foldName(creator.name))
+                return h('button', {
+                  key: creator.id,
+                  type: 'button',
+                  className: 'cw-settings-result' + (known ? ' cw-settings-result-on' : ''),
+                  disabled: known,
+                  title: known ? '已经在关注名单里' : '加入关注名单',
+                  onClick: () => addCreator(creator),
+                }, creator.name, creator.followerText ? h('em', {}, creator.followerText) : null)
+              }),
+            )
+          : searchBusy && search.trim()
+            ? h('div', { className: 'cw-settings-hint' }, '正在搜…')
+            : search.trim()
+              ? h('div', { className: 'cw-settings-hint' }, '没有搜到这个名字，可以直接在上面手动添加')
+              : null,
         h('div', { className: 'cw-settings-label' }, '提醒时间'),
         h('div', { className: 'cw-node-chips' },
           ...REMINDER_PRESETS.map((value) => h('button', {
@@ -694,8 +1529,10 @@ window.__ModuleLoader__.load({
             max: 365,
             value: custom,
             placeholder: '自定义天数',
+            'aria-label': '自定义提醒天数',
             onChange: (event) => setCustom(event.target.value),
             onKeyDown: (event) => {
+              if (isImeEvent(event)) return
               if (event.key === 'Enter') {
                 event.preventDefault()
                 addCustom()
@@ -706,12 +1543,20 @@ window.__ModuleLoader__.load({
         ),
         h('div', { className: 'cw-settings-preview' },
           '当前：活动开始前 ' + (ordered.length ? ordered.map(nodeLabel).join('、') : '（还没选）') + ' 各提醒一次'),
+        h('div', { className: 'cw-settings-label' }, '已关注的活动（即时生效）'),
+        followed.length > 0
+          ? h('div', { className: 'cw-settings-chips' },
+              ...followed.map((event) => h('span', { className: 'cw-settings-chip cw-settings-chip-followed', key: event.id },
+                event.title + ' · ' + formatDay(event.start),
+                h('button', { type: 'button', title: '取消关注', onClick: () => unfollow(event) }, '×'))),
+            )
+          : h('span', { className: 'cw-settings-hint' }, '还没有手动关注的活动，在活动列表点右上角星标就行'),
         h('div', { className: 'cw-settings-actions' },
           h('button', {
             type: 'button',
             className: 'cw-settings-primary',
             disabled: busy,
-            onClick: save,
+            onClick: () => save(),
           }, busy ? '保存中…' : '保存设置'),
           h('button', {
             type: 'button',
@@ -907,7 +1752,11 @@ window.__ModuleLoader__.load({
         const days = typeof reminder.daysLeft === 'number' ? reminder.daysLeft : daysUntilLocal(reminder.start)
         const countdown = days === 0 ? '今天开始' : days > 0 ? '还有 ' + days + ' 天' : '已开始'
         card.appendChild(dom('div', 'cw-toast-kicker',
-          WATCH_LABEL + ' · ' + (label ? '提前 ' + label : '提醒') + ' · ' + countdown))
+          (Array.isArray(reminder.watchedNames) && reminder.watchedNames.length
+            ? WATCH_LABEL
+            : reminder.followed
+              ? '关注活动'
+              : WATCH_LABEL) + ' · ' + (label ? '提前 ' + label : '提醒') + ' · ' + countdown))
         card.appendChild(dom('div', 'cw-toast-title', reminder.title || ''))
 
         const range = reminder.end && reminder.end !== reminder.start
@@ -921,6 +1770,8 @@ window.__ModuleLoader__.load({
         if (watchNames.length || watchDays) {
           card.appendChild(dom('div', 'cw-toast-watch',
             (watchNames.length ? watchNames.join('、') : WATCH_LABEL) + (watchDays ? ' · ' + watchDays : '')))
+        } else if (reminder.followed) {
+          card.appendChild(dom('div', 'cw-toast-watch', '已关注这场活动'))
         }
 
         const close = dom('button', 'cw-toast-close', '×')
@@ -946,10 +1797,14 @@ window.__ModuleLoader__.load({
 
         try {
           if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-            const note = new Notification(WATCH_LABEL + ' 参演提醒', {
-              body: (reminder.title || '') + (reminder.city ? ' · ' + cityName(reminder.city) : ''),
-              tag: keyOf(reminder),
-            })
+            const note = new Notification(
+              (Array.isArray(reminder.watchedNames) && reminder.watchedNames.length) || !reminder.followed
+                ? WATCH_LABEL + ' 参演提醒'
+                : '关注的活动提醒',
+              {
+                body: (reminder.title || '') + (reminder.city ? ' · ' + cityName(reminder.city) : ''),
+                tag: keyOf(reminder),
+              })
             note.onclick = () => { try { window.focus() } catch { /* ignore */ } }
           }
         } catch { /* ignore */ }
@@ -1068,13 +1923,15 @@ window.__ModuleLoader__.load({
         }, Panel)))
       }
 
-      // 设置 → 漫展提醒：编辑关注嘉宾名单
+      // 设置 → 漫展提醒：编辑关注嘉宾名单，也能直接搜博主
+      let openPanel = () => {}
       if (slots) {
         disposers.push(slots.inject('settings.section', () => slots.register({
           name: 'settings.section',
           id: 'coserwiki-watch',
           order: 41,
           label: '漫展提醒',
+          inject: () => ({ onOpenPanel: () => openPanel() }),
         }, SettingsSection)))
       }
 
@@ -1084,6 +1941,9 @@ window.__ModuleLoader__.load({
           const pageSlots = pageCtx.slots
           const layout = pageCtx.layout
           if (!pageSlots || !layout) return
+          openPanel = () => {
+            try { layout.selectPanel(PANEL_ID) } catch { /* ignore */ }
+          }
           disposers.push(pageSlots.inject('main', () => pageSlots.register({
             name: 'main',
             key: PANEL_ID,

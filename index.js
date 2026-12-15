@@ -31,7 +31,7 @@ const STATE_FILE = path.join(STATE_DIR, 'state.json')
 const SETTINGS_FILE = path.join(STATE_DIR, 'settings.json')
 const DIRECTORY_FILE = path.join(STATE_DIR, 'creators.json')
 const CREATOR_CACHE_FILE = path.join(STATE_DIR, 'creator-details.json')
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) DSH-coserwiki-reminder/1.4'
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) DSH-coserwiki-reminder/1.5.1'
 // 达人榜一天看一次就够；词条页 6 小时；头像缓存 24 小时
 const DIRECTORY_TTL = 12 * 60 * 60 * 1000
 const CREATOR_TTL = 6 * 60 * 60 * 1000
@@ -55,6 +55,21 @@ function foldName(value) {
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[\s\u200b-\u200d\ufeff]+/g, '')
+}
+
+/** 去重后的列表：默认按 foldName 比较，保留第一次出现的写法 */
+function uniqueValues(values, normalize = foldName) {
+  const out = []
+  const seen = new Set()
+  for (const raw of Array.isArray(values) ? values : []) {
+    const value = String(raw || '').trim()
+    if (!value) continue
+    const key = normalize(value)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    out.push(value)
+  }
+  return out
 }
 
 function normalizeWatchlist(list) {
@@ -144,6 +159,13 @@ function parseMilestone(value) {
   const days = Number(match[1])
   if (!Number.isFinite(days) || days < 0 || days > 365) return null
   return days
+}
+
+/** 同一活动的分组键：站方把一场多地活动拆成多条记录时，按「活动名 + 开始日期」合并 */
+function activityKey(event) {
+  const title = foldName(event && event.title)
+  const start = String((event && event.start) || '')
+  return title && start ? title + '@' + start : ''
 }
 
 function watchKeys(list = activeWatchlist) {
@@ -1177,50 +1199,104 @@ export function daysUntil(start) {
 }
 
 /**
- * 计算关注嘉宾参演活动的待提醒项。
+ * 计算关注嘉宾参演活动、已关注活动的待提醒项。
  * - 提醒节点来自设置（默认 30 天、7 天，可在设置里增删）
  * - 每场活动同一时间只提醒“最近的一个还没提醒过的节点”：
  *   差 3 天而节点是 30/7，就按 7 天提醒，不再补 30 天
  * - 同一活动同一节点只提醒一次，由 ack 记录
+ * - 站方会把同一场多地活动拆成多条记录（同名同开始日期），这里合并成一条提醒：
+ *   关注再多嘉宾也只弹一次，确认一次就整组都算提醒过
  */
 export function pendingReminders(state) {
-  const pending = []
   const nodes = activeReminderDays.slice().sort((a, b) => b - a)
-  for (const event of state.events) {
-    const followed = !!(state.followed && state.followed[event.id])
-    if (!event.hasWatched && !followed) continue
-    const days = daysUntil(event.start)
+  const groups = new Map()
+  const seen = new Set()
+  for (const event of Array.isArray(state.events) ? state.events : []) {
+    if (!event || !event.id || seen.has(event.id)) continue
+    seen.add(event.id)
+    const key = activityKey(event) || 'id:' + event.id
+    let group = groups.get(key)
+    if (!group) {
+      group = { key, events: [], matched: [], followed: false }
+      groups.set(key, group)
+    }
+    group.events.push(event)
+  }
+
+  const pending = []
+  for (const group of groups.values()) {
+    const first = group.events[0]
+    const days = daysUntil(first.start)
     if (!Number.isFinite(days) || days < 0) continue
-    const marks = state.reminded?.[event.id] || {}
     // 取“还够得着”的节点里最小的那个
     const reachable = nodes.filter((node) => days <= node)
     if (reachable.length === 0) continue
     const threshold = reachable[reachable.length - 1]
-    if (hasMilestoneMark(marks, threshold)) continue
-    pending.push({ event, milestone: milestoneKey(threshold), threshold, daysLeft: days, followed })
+    const followed = group.events.some((event) => !!(state.followed && state.followed[event.id]))
+    const matched = group.events.filter((event) => event.hasWatched || !!(state.followed && state.followed[event.id]))
+    if (matched.length === 0) continue
+    // 只要同组里有一条记录已经确认过这个节点，整场活动就不再重复提醒
+    if (group.events.some((event) => hasMilestoneMark(state.reminded?.[event.id] || {}, threshold))) continue
+    const event = matched.slice().sort((a, b) => String(a.id).localeCompare(String(b.id)))[0]
+    pending.push({
+      event,
+      eventIds: group.events.map((item) => item.id),
+      events: group.events,
+      activityKey: group.key,
+      key: group.key + '|' + milestoneKey(threshold),
+      milestone: milestoneKey(threshold),
+      threshold,
+      daysLeft: days,
+      followed,
+    })
   }
   pending.sort((a, b) => a.daysLeft - b.daysLeft || String(a.event.start).localeCompare(String(b.event.start)))
   return pending
 }
 
-function reminderView({ event, milestone, threshold, daysLeft, followed }) {
+function reminderView({ event, events, eventIds, key, milestone, threshold, daysLeft, followed }) {
+  const members = Array.isArray(events) && events.length > 0 ? events : [event]
+  const watchedNames = uniqueValues(members.flatMap((item) => Array.isArray(item.watchedNames) ? item.watchedNames : []))
+  const watchedDays = uniqueValues(members.flatMap((item) => Array.isArray(item.watchedDays) ? item.watchedDays : [])).sort()
+  const cities = uniqueValues(members.map((item) => item.city), (city) => foldName(city).replace(/市$/, ''))
+  const venues = uniqueValues(members.map((item) => item.venue))
+  const egg258Names = uniqueValues(members.flatMap((item) => Array.isArray(item.egg258Names) ? item.egg258Names : []))
+  const egg258Days = uniqueValues(members.flatMap((item) => Array.isArray(item.egg258Days) ? item.egg258Days : [])).sort()
+  const end = members.map((item) => item.end || item.start || '').filter(Boolean).sort().pop() || event.end
+  const places = []
+  const seenPlaces = new Set()
+  for (const item of members) {
+    const city = String(item.city || '').trim()
+    const venue = String(item.venue || '').trim()
+    if (!city && !venue) continue
+    const placeKey = foldName(city).replace(/市$/, '') + '|' + foldName(venue)
+    if (seenPlaces.has(placeKey)) continue
+    seenPlaces.add(placeKey)
+    places.push({ city, venue })
+  }
   return {
+    key,
     eventId: event.id,
+    eventIds: Array.isArray(eventIds) && eventIds.length > 0 ? eventIds : [event.id],
+    count: members.length,
     milestone,
     threshold,
     daysLeft,
     followed: !!followed,
     title: event.title,
     start: event.start,
-    end: event.end,
+    end,
     province: event.province,
     city: event.city,
+    cities,
+    places,
     venue: event.venue,
+    venues,
     url: event.url,
-    watchedNames: event.watchedNames,
-    watchedDays: event.watchedDays,
-    egg258Days: event.egg258Days,
-    egg258Names: event.egg258Names,
+    watchedNames,
+    watchedDays,
+    egg258Days,
+    egg258Names,
   }
 }
 
@@ -1428,11 +1504,27 @@ export function apply(ctx) {
             const days = parseMilestone(body && body.milestone)
             if (!eventId || days === null) return send(400, { error: 'eventId and milestone are required' })
             const state = readState()
-            const marks = state.reminded[eventId] && typeof state.reminded[eventId] === 'object'
-              ? state.reminded[eventId]
-              : {}
-            marks[milestoneKey(days)] = Date.now()
-            state.reminded[eventId] = marks
+            const now = Date.now()
+            const supplied = Array.isArray(body && body.eventIds)
+              ? body.eventIds.map((id) => String(id || '').trim()).filter((id) => id && id.length <= 128).slice(0, 100)
+              : []
+            const ids = new Set([eventId, ...supplied])
+            // 给到的任一 eventId 若还在当前列表里，把它所在的整组活动一起标记
+            for (const id of [eventId, ...supplied]) {
+              const target = state.events.find((event) => event.id === id)
+              const activity = target ? activityKey(target) : ''
+              if (!activity) continue
+              for (const event of state.events) {
+                if (activityKey(event) === activity) ids.add(event.id)
+              }
+            }
+            for (const id of ids) {
+              const marks = state.reminded[id] && typeof state.reminded[id] === 'object'
+                ? state.reminded[id]
+                : {}
+              marks[milestoneKey(days)] = now
+              state.reminded[id] = marks
+            }
             writeState(state)
             return send(200, shape(state))
           }

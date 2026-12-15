@@ -14,6 +14,7 @@
 - **看名单**：点卡片下方的「参演名单」，直接展开这一场的嘉宾；关注的嘉宾会高亮标出，名单里的人名还能点开看 TA 的资料和日程，不用跳去网站。
 - **关注 Coser 达人**：任意添加名字，有他们参演的活动会标「关注」，并列出嘉宾与具体参演日期。
 - **提醒时间自己定**：默认开始前 1 个月、1 周各提醒一次；设置里可以改成 1 个月 / 2 周 / 1 周 / 3 天 / 1 天 / 当天，也能填任意 0–365 天，最多 6 个节点。
+- **同一活动每个提醒节点只弹一条**：coserwiki 把一场多地活动拆成多条时（同名、同开始日期），同一个提醒节点会合并成一条，卡片汇总城市、场馆和关注嘉宾；点一次「查看活动」后，这一节点下整组都算已提醒（下一个提醒节点仍会提醒）。
 - **轻提示不挡操作**：提醒是右下角卡片，最多同时 3 条，多的收进「还有 N 条提醒」；可以「稍后提醒」（30 分钟后再来）、按 Esc 稍后，或「查看活动」直接跳面板。
 - **不漏提醒**：关掉 DSH 期间错过的提醒，下次打开会补弹。
 - **导出日历**：点标题栏「日历」，把关注嘉宾的场次导出成 `.ics`，拖进手机/电脑日历就能同步。
@@ -86,6 +87,7 @@ No more scrolling the event page every week, and no more missing a date you mean
 - **Guest rosters**: expand “参演名单” under a card to see who is at that event; watched cosplayers are highlighted, and any name opens that creator’s profile and schedule.
 - **Follow any cosplayer**: events they appear at get a “Watched” badge, with guest names and appearance dates.
 - **Reminder timing you choose**: one month and one week ahead by default; pick 1 month / 2 weeks / 1 week / 3 days / 1 day / the day itself, or any 0–365 days, up to 6 nodes.
+- **One toast per activity per reminder**: when coserwiki splits one multi-city activity into several listings (same title and start date), the reminder merges them into a single card with all cities, venues and watched guests; clicking “查看活动” acknowledges the whole group for that reminder node (the next node still reminds).
 - **Toasts, not walls**: reminders stack in the bottom-right corner (3 at a time, the rest collapse into “还有 N 条提醒”), with “稍后提醒” to come back in 30 minutes, Esc for the same, and “查看活动” to jump to the panel.
 - **Nothing lost**: reminders missed while DSH was closed are replayed the next time you open it.
 - **Calendar export**: “日历” in the header downloads an `.ics` with the watched events.

@@ -1673,7 +1673,14 @@ a.cw-schedule-title:hover{color:var(--dsw-alias-state-business-primary,#3964fe)}
         stopped: false,
       }
 
-      const keyOf = (reminder) => reminder.eventId + ':' + reminder.milestone
+      const keyOf = (reminder) => reminder.key || reminder.eventId + ':' + reminder.milestone
+
+      // 合并提醒包含同一活动的多个场次时，任意一个场次记过“已读”就视为整组已读
+      const isAcked = (reminder) => {
+        if (state.acked.has(keyOf(reminder))) return true
+        const ids = Array.isArray(reminder.eventIds) ? reminder.eventIds : [reminder.eventId]
+        return ids.some((id) => state.acked.has(id + ':' + reminder.milestone))
+      }
 
       const ensureContainer = () => {
         if (state.container && document.body.contains(state.container)) return state.container
@@ -1717,7 +1724,11 @@ a.cw-schedule-title:hover{color:var(--dsw-alias-state-business-primary,#3964fe)}
           await fetch('/coserwiki/reminders/ack', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ eventId: reminder.eventId, milestone: reminder.milestone }),
+            body: JSON.stringify({
+              eventId: reminder.eventId,
+              milestone: reminder.milestone,
+              eventIds: Array.isArray(reminder.eventIds) ? reminder.eventIds : undefined,
+            }),
           })
         } catch { /* 本地已记，下次轮询服务器还会返回，但 localStorage 会挡掉 */ }
       }
@@ -1740,7 +1751,7 @@ a.cw-schedule-title:hover{color:var(--dsw-alias-state-business-primary,#3964fe)}
       }
 
       const refreshMore = () => {
-        const wanted = state.reminders.filter((reminder) => !state.acked.has(keyOf(reminder)) && !isSnoozed(keyOf(reminder)))
+        const wanted = state.reminders.filter((reminder) => !isAcked(reminder) && !isSnoozed(keyOf(reminder)))
         updateMore(Math.max(0, wanted.length - state.nodes.size))
       }
 
@@ -1762,8 +1773,27 @@ a.cw-schedule-title:hover{color:var(--dsw-alias-state-business-primary,#3964fe)}
         const range = reminder.end && reminder.end !== reminder.start
           ? formatDay(reminder.start) + ' – ' + formatDay(reminder.end)
           : formatDay(reminder.start)
-        const meta = [range, reminder.city ? cityName(reminder.city) : '', reminder.venue || ''].filter(Boolean).join(' · ')
-        if (meta) card.appendChild(dom('div', 'cw-toast-meta', meta))
+        const cities = Array.isArray(reminder.cities) && reminder.cities.length
+          ? reminder.cities
+          : (reminder.city ? [reminder.city] : [])
+        const cityText = cities.map(cityName).filter(Boolean).join(' / ')
+        const groupCount = Number(reminder.count) || 1
+        const venues = Array.isArray(reminder.venues) && reminder.venues.length
+          ? reminder.venues
+          : (reminder.venue ? [reminder.venue] : [])
+        const meta = [range, cityText, venues.length === 1 ? venues[0] : '', groupCount > 1 ? '共 ' + groupCount + ' 场' : '']
+          .filter(Boolean).join(' · ')
+        if (meta) {
+          const metaNode = dom('div', 'cw-toast-meta', meta)
+          if (groupCount > 1) {
+            const places = Array.isArray(reminder.places) ? reminder.places : []
+            const detail = places
+              .map((place) => [place.city ? cityName(place.city) : '', place.venue || ''].filter(Boolean).join(' · '))
+              .filter(Boolean).join('\n')
+            if (detail) metaNode.title = detail
+          }
+          card.appendChild(metaNode)
+        }
 
         const watchNames = Array.isArray(reminder.watchedNames) ? reminder.watchedNames : []
         const watchDays = formatWatchDays(reminder.watchedDays)
@@ -1771,7 +1801,8 @@ a.cw-schedule-title:hover{color:var(--dsw-alias-state-business-primary,#3964fe)}
           card.appendChild(dom('div', 'cw-toast-watch',
             (watchNames.length ? watchNames.join('、') : WATCH_LABEL) + (watchDays ? ' · ' + watchDays : '')))
         } else if (reminder.followed) {
-          card.appendChild(dom('div', 'cw-toast-watch', '已关注这场活动'))
+          card.appendChild(dom('div', 'cw-toast-watch',
+            '已关注该活动' + (groupCount > 1 ? ' · 共 ' + groupCount + ' 场' : '')))
         }
 
         const close = dom('button', 'cw-toast-close', '×')
@@ -1787,6 +1818,7 @@ a.cw-schedule-title:hover{color:var(--dsw-alias-state-business-primary,#3964fe)}
         later.addEventListener('click', () => snooze(reminder))
         const open = dom('button', 'cw-toast-primary', '查看活动')
         open.type = 'button'
+        if (groupCount > 1) open.title = '查看活动，并确认这 ' + groupCount + ' 场在这一提醒节点不再提醒'
         open.addEventListener('click', () => {
           ack(reminder)
           try { openEvents() } catch { /* ignore */ }
@@ -1802,7 +1834,8 @@ a.cw-schedule-title:hover{color:var(--dsw-alias-state-business-primary,#3964fe)}
                 ? WATCH_LABEL + ' 参演提醒'
                 : '关注的活动提醒',
               {
-                body: (reminder.title || '') + (reminder.city ? ' · ' + cityName(reminder.city) : ''),
+                body: (reminder.title || '') + (cityText ? ' · ' + cityText : '') +
+                  (groupCount > 1 ? ' · 共 ' + groupCount + ' 场' : ''),
                 tag: keyOf(reminder),
               })
             note.onclick = () => { try { window.focus() } catch { /* ignore */ } }
@@ -1814,7 +1847,7 @@ a.cw-schedule-title:hover{color:var(--dsw-alias-state-business-primary,#3964fe)}
 
       const sync = (pending) => {
         state.reminders = pending
-        const wanted = pending.filter((reminder) => !state.acked.has(keyOf(reminder)) && !isSnoozed(keyOf(reminder)))
+        const wanted = pending.filter((reminder) => !isAcked(reminder) && !isSnoozed(keyOf(reminder)))
         const visible = wanted.slice(0, TOAST_LIMIT)
         const visibleKeys = new Set(visible.map(keyOf))
 
